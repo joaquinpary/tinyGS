@@ -600,7 +600,13 @@ void MQTT_Client::manageMQTTData(char *topic, uint8_t *payload, unsigned int len
 
   if (!strcmp(command, commandUpdate))
   {
-    OTA::update();
+    // Ignored on purpose. The OTA server hands the official build to any
+    // station whose git_version it doesn't recognise, so this command (also
+    // reachable from tinygs/global, i.e. pushed to every station at once)
+    // silently replaced this fork and dropped the secondary broker. Updates
+    // on this firmware are flashed by hand; the hourly check stays behind
+    // the "Automatic Firmware Update" checkbox.
+    Log::console(PSTR("Remote firmware update request ignored (custom firmware)"));
     return; // no ack
   }
 
