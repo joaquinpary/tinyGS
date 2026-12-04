@@ -828,42 +828,23 @@ void MQTT_Client::manageMQTTData(char *topic, uint8_t *payload, unsigned int len
         status.tle.freqComp = false;
      }
 
-    size_t inputLen = strlen(base64Tle);
+    // Decoded into a scratch buffer first: m.tle holds exactly the 34 bytes
+    // P13Satellite_tGS::tle() reads, and anything else must not reach it. This
+    // used to decode straight into m.tle with a 64-byte limit, overrunning the
+    // fields after it, and returned early on an oversized string, leaving the
+    // radio unconfigured and radioConfigMutex taken for good.
+    uint8_t raw[64];
     size_t outputLen = 0;
-    size_t maxTleSize = 64;
+    int ret = mbedtls_base64_decode(raw, sizeof(raw), &outputLen,
+                                    (const unsigned char *)base64Tle, strlen(base64Tle));
 
-    // Calculate the maximum possible decoded length.
-    // Base64 expands roughly 4 bytes into 3.
-    size_t maxDecodedLength = (inputLen * 3 + 3) / 4;
-
-    if(maxDecodedLength > maxTleSize){
- //     Serial.println("Error: Decoded TLE too large for buffer.");
-      return;
-    }
-
-    int ret = mbedtls_base64_decode(m.tle, maxTleSize, &outputLen, (const unsigned char*)base64Tle, inputLen);
-
-    
-    if (ret == 0) {
-      // Decoding successful, 'm_tle' now contains the decoded data, and 'outputLen' is the length.
-     // Serial.print("Base64 decoded. Length: ");
-     // Serial.println(outputLen);
-
+    if (ret == 0 && outputLen == sizeof(m.tle)) {
+      memcpy(m.tle, raw, sizeof(m.tle));
       radio.tle();
-
-      //If you want to print the decoded data for debugging purposes:
-    
-      /*
-      Serial.print("Decoded TLE: ");
-      for (size_t i = 0; i < outputLen; i++) {
-        Serial.print(m.tle[i], HEX); // Print in hexadecimal
-        Serial.print(" ");
-      }
-      Serial.println();
-     */
     } else {
-     // Serial.print("Base64 decode error: ");
-     // Serial.println(ret);
+      Log::debug(PSTR("TLE ignored: decode %d, %u bytes"), ret, outputLen);
+      m.tle[0] = 0;
+      status.tle.freqComp = false;
     }
   } else {
    // Serial.println("Error: 'tle' key not found or not a string.");

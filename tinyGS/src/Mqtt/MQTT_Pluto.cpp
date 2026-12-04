@@ -21,6 +21,7 @@
 #include "ArduinoJson.h"
 #include "../Logger/Logger.h"
 #include "../Radio/Radio.h"
+#include "mbedtls/base64.h"
 #include <time.h>
 
 MQTT_Pluto::MQTT_Pluto()
@@ -350,6 +351,19 @@ void MQTT_Pluto::publishTracking()
   doc["doppler_comp"] = status.tle.freqComp;
   doc["has_tle"] = m.tle[0] != 0;
 
+  // The orbital elements TinyGS sent with this assignment, so the server can
+  // propagate the very satellite the station listens to, including those
+  // TinyGS gives a made-up NORAD. Same 34-byte layout whether TinyGS sent
+  // "tle" or "tlx" (doppler_comp tells which); P13Satellite_tGS::tle() in
+  // AioP13 is the reference decoder. Passed as const char* so ArduinoJson
+  // keeps the pointer instead of copying it into doc: b64 outlives the
+  // serializeJson below.
+  unsigned char b64[49]; // 34 bytes -> 48 characters + NUL
+  size_t b64Len = 0;
+  if (m.tle[0] != 0 &&
+      mbedtls_base64_encode(b64, sizeof(b64), &b64Len, m.tle, sizeof(m.tle)) == 0)
+    doc["tle"] = (const char *)b64;
+
   // Noise floor measured by Radio::begin() right after startReceive(), so it
   // belongs to the frequency reported above and is as fresh as this message.
   // It is the one number that tells a deaf front end (flat, very low floor)
@@ -360,6 +374,9 @@ void MQTT_Pluto::publishTracking()
   JsonArray station_location = doc.createNestedArray("station_location");
   station_location.add(configManager.getLatitude());
   station_location.add(configManager.getLongitude());
+
+  if (doc.overflowed())
+    Log::debug(PSTR("[MQTT2] tracking document overflowed, fields dropped"));
 
   char buffer[512];
   size_t len = serializeJson(doc, buffer, sizeof(buffer));
